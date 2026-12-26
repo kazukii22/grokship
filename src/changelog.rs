@@ -3,6 +3,8 @@ use serde::Serialize;
 use std::fs;
 use std::path::Path;
 
+pub const X_POST_MAX_CHARS: usize = 280;
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct ReleaseBundle {
     pub changelog: String,
@@ -15,6 +17,11 @@ enum Section {
     Changelog,
     ReleaseNotes,
     XPost,
+}
+
+pub fn check_x_post_length(post: &str) -> (usize, bool) {
+    let count = post.trim().chars().count();
+    (count, count > X_POST_MAX_CHARS)
 }
 
 pub fn parse_release_bundle(markdown: &str) -> ReleaseBundle {
@@ -114,7 +121,7 @@ pub fn update_changelog_file(path: &Path, entry: &str, version_label: &str) -> R
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_release_bundle, prepend_changelog_content};
+    use super::{check_x_post_length, parse_release_bundle, prepend_changelog_content};
 
     #[test]
     fn parses_three_release_sections_cleanly() {
@@ -127,19 +134,30 @@ mod tests {
 Cleaner releases with local secret protection.
 
 ## X (Build-in-Public Post)
-Just shipped grokship v0.2.0 in Rust with local secret redaction and auto release builds.";
+Just shipped grokship v0.3.0 in Rust with local secret redaction and doctor checks.";
 
         let bundle = parse_release_bundle(raw);
         assert!(bundle.changelog.contains("Added secret redaction"));
         assert!(!bundle.changelog.contains("Just shipped"));
         assert!(bundle.release_notes.contains("Cleaner releases"));
-        assert!(bundle.x_post.contains("grokship v0.2.0"));
+        assert!(bundle.x_post.contains("grokship v0.3.0"));
+        assert!(!check_x_post_length(&bundle.x_post).1);
     }
 
     #[test]
     fn inserts_new_release_under_changelog_heading() {
         let existing = "# Changelog\n\n## [v0.1.0]\n\n- Initial release\n";
-        let updated = prepend_changelog_content(existing, "- Added PR command", "v0.2.0");
-        assert!(updated.starts_with("# Changelog\n\n## [v0.2.0]\n\n- Added PR command\n\n## [v0.1.0]"));
+        let updated = prepend_changelog_content(existing, "- Added PR command", "v0.3.0");
+        assert!(updated.starts_with(
+            "# Changelog\n\n## [v0.3.0]\n\n- Added PR command\n\n## [v0.1.0]"
+        ));
+    }
+
+    #[test]
+    fn flags_overlong_x_posts() {
+        let long_post = "a".repeat(285);
+        let (len, over) = check_x_post_length(&long_post);
+        assert_eq!(len, 285);
+        assert!(over);
     }
 }
