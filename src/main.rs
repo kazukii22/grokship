@@ -121,7 +121,7 @@ fn handle_review(api_key: &str, model: &str, staged: bool) -> Result<(), String>
     let trimmed_diff = git::truncate_text(&diff, MAX_DIFF_CHARS);
     let system = "You are a pragmatic code reviewer. Analyze the git diff and list ONLY actionable issues: \
                   1) Bugs or logic errors, 2) Security risks or hardcoded secrets, 3) Performance or edge cases. \
-                  Keep feedback crisp with file/line hints. If everything looks clean, say 'LGTM — no blocking issues found.'";
+                  Keep feedback crisp with file/line hints. If everything looks clean, say 'LGTM - no blocking issues found.'";
 
     println!("[grokship] Reviewing diff with {model}...\n");
     let review = grok::ask_grok(api_key, model, system, &trimmed_diff)?;
@@ -146,7 +146,7 @@ fn handle_release(
                   From the git log, produce exactly three clean Markdown sections:\n\
                   ## Changelog\n(grouped bullet points: Added, Changed, Fixed)\n\n\
                   ## GitHub Release Notes\n(short user-facing highlights)\n\n\
-                  ## X (Build-in-Public Post)\n(one punchy developer post under 260 characters, no cringe hashtags).";
+                  ## X (Build-in-Public Post)\n(one punchy developer post under 260 characters, no hashtags).";
 
     println!("[grokship] Generating release bundle with {model}...\n");
     let output = grok::ask_grok(api_key, model, system, &trimmed)?;
