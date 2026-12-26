@@ -1,6 +1,6 @@
 use crate::error::{GrokshipError, Result};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 fn run_git_in(dir: Option<&Path>, args: &[String]) -> Result<String> {
@@ -24,6 +24,56 @@ fn run_git_in(dir: Option<&Path>, args: &[String]) -> Result<String> {
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+pub fn git_version() -> Result<String> {
+    let args = vec!["--version".to_string()];
+    let out = run_git_in(None, &args)?;
+    Ok(out.trim().to_string())
+}
+
+pub fn get_repo_root_in(dir: Option<&Path>) -> Option<PathBuf> {
+    let args = vec!["rev-parse".to_string(), "--show-toplevel".to_string()];
+    run_git_in(dir, &args)
+        .ok()
+        .map(|s| PathBuf::from(s.trim()))
+        .filter(|p| !p.as_os_str().is_empty())
+}
+
+pub fn get_repo_root() -> Option<PathBuf> {
+    get_repo_root_in(None)
+}
+
+pub fn get_git_dir_in(dir: Option<&Path>) -> Result<PathBuf> {
+    let args = vec!["rev-parse".to_string(), "--absolute-git-dir".to_string()];
+    let out = run_git_in(dir, &args)?;
+    let trimmed = out.trim();
+    if trimmed.is_empty() {
+        return Err(GrokshipError::Git(
+            "Could not locate .git directory.".to_string(),
+        ));
+    }
+    Ok(PathBuf::from(trimmed))
+}
+
+pub fn get_git_dir() -> Result<PathBuf> {
+    get_git_dir_in(None)
+}
+
+pub fn get_latest_tag_in(dir: Option<&Path>) -> Option<String> {
+    let args = vec![
+        "describe".to_string(),
+        "--tags".to_string(),
+        "--abbrev=0".to_string(),
+    ];
+    run_git_in(dir, &args)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+pub fn get_latest_tag() -> Option<String> {
+    get_latest_tag_in(None)
 }
 
 pub fn validate_git_ref(git_ref: &str) -> Result<()> {
@@ -125,11 +175,7 @@ pub fn get_branch_diff(base_branch: &str, excludes: &[String]) -> Result<String>
     get_branch_diff_in(None, base_branch, excludes)
 }
 
-pub fn get_commits_in(
-    dir: Option<&Path>,
-    since: Option<&str>,
-    limit: usize,
-) -> Result<String> {
+pub fn get_commits_in(dir: Option<&Path>, since: Option<&str>, limit: usize) -> Result<String> {
     let args = if let Some(tag) = since {
         validate_git_ref(tag)?;
         vec![
@@ -202,7 +248,8 @@ pub fn truncate_text(input: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        commit_in, get_commits_in, get_staged_diff_in, truncate_text, validate_git_ref,
+        commit_in, get_commits_in, get_latest_tag_in, get_repo_root_in, get_staged_diff_in,
+        truncate_text, validate_git_ref,
     };
     use std::fs;
     use std::process::Command;
@@ -232,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn excludes_lockfiles_and_commits_via_stdin() {
+    fn excludes_lockfiles_detects_root_and_latest_tag() {
         let dir = tempdir().unwrap();
         let root = dir.path();
 
@@ -254,8 +301,10 @@ mod tests {
             .status()
             .unwrap();
 
+        let nested = root.join("src");
+        fs::create_dir_all(&nested).unwrap();
         fs::write(root.join("Cargo.lock"), "noise = 1\n").unwrap();
-        fs::write(root.join("app.rs"), "fn main() {}\n").unwrap();
+        fs::write(nested.join("app.rs"), "fn main() {}\n").unwrap();
 
         Command::new("git")
             .current_dir(root)
@@ -264,12 +313,22 @@ mod tests {
             .unwrap();
 
         let excludes = vec!["**/Cargo.lock".to_string()];
-        let diff = get_staged_diff_in(Some(root), &excludes).unwrap();
+        let diff = get_staged_diff_in(Some(&nested), &excludes).unwrap();
         assert!(diff.contains("app.rs"));
         assert!(!diff.contains("Cargo.lock"));
 
         commit_in(Some(root), "feat(core): add initial app").unwrap();
         let log = get_commits_in(Some(root), None, 5).unwrap();
         assert!(log.contains("feat(core): add initial app"));
+
+        let detected_root = get_repo_root_in(Some(&nested)).unwrap();
+        assert!(detected_root.exists());
+
+        Command::new("git")
+            .current_dir(root)
+            .args(["tag", "v0.1.0"])
+            .status()
+            .unwrap();
+        assert_eq!(get_latest_tag_in(Some(root)).as_deref(), Some("v0.1.0"));
     }
 }
