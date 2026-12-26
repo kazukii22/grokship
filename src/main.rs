@@ -289,18 +289,19 @@ fn non_empty_env(name: &str) -> Option<String> {
 }
 
 fn require_api_key() -> Result<String> {
-    match non_empty_env("XAI_API_KEY") {
-        Some(key) => Ok(key),
-        None => {
-            let msg = "Missing XAI_API_KEY environment variable.\n\
-                 Set it first:\n  Linux/macOS: export XAI_API_KEY=\"your_key\"\n  Windows PS:  $env:XAI_API_KEY=\"your_key\""
-                .to_string();
-            Err(GrokshipError::Config(msg))
-        }
+    if let Some(key) = non_empty_env("XAI_API_KEY") {
+        return Ok(key);
     }
+    let msg = concat!(
+        "Missing XAI_API_KEY environment variable.\n",
+        "Set it first:\n",
+        "  Linux/macOS: export XAI_API_KEY=\"your_key\"\n",
+        "  Windows PS:  $env:XAI_API_KEY=\"your_key\""
+    );
+    Err(GrokshipError::Config(msg.to_string()))
 }
 
-fn print_usage(usage: &Option<grok::Usage>, enabled: bool) {
+fn print_usage(usage: Option<&grok::Usage>, enabled: bool) {
     if !enabled {
         return;
     }
@@ -324,10 +325,7 @@ fn prepare_untrusted_payload(
         if report.count > 0 {
             let kinds = report.categories.join(", ");
             if strict_secrets {
-                let msg = format!(
-                    "Aborted: detected {} potential secret(s) ({kinds}) before API request.",
-                    report.count
-                );
+                let msg = format!("Aborted: detected {} secret(s) ({kinds}).", report.count);
                 return Err(GrokshipError::Security(msg));
             }
             eprintln!(
@@ -392,10 +390,10 @@ fn edit_message_in_editor(current: &str) -> Result<String> {
     tmp.flush()?;
     let temp_path = tmp.into_temp_path();
 
-    let default_editor = if cfg!(windows) { "notepad" } else { "vi" }.to_string();
+    let default_editor = if cfg!(windows) { "notepad" } else { "vi" };
     let editor_raw = non_empty_env("VISUAL")
         .or_else(|| non_empty_env("EDITOR"))
-        .unwrap_or(default_editor);
+        .unwrap_or_else(|| default_editor.to_string());
 
     let parts = split_command_line(&editor_raw);
     let Some(bin) = parts.first() else {
@@ -521,7 +519,7 @@ fn handle_commit(ctx: &RuntimeCtx, opts: CommitOpts) -> Result<()> {
             temperature: ctx.cfg.temperature,
             json_mode: false,
         })?;
-        print_usage(&reply.usage, ctx.stats);
+        print_usage(reply.usage.as_ref(), ctx.stats);
         let mut message = grok::strip_code_fences(&reply.content);
 
         if opts.dry_run {
@@ -537,9 +535,7 @@ fn handle_commit(ctx: &RuntimeCtx, opts: CommitOpts) -> Result<()> {
 
         if opts.yes {
             if !grok::is_valid_conventional_commit(&message) {
-                let msg = format!(
-                    "Refusing auto-commit: model output failed Conventional Commit validation ('{message}')."
-                );
+                let msg = format!("Invalid Conventional Commit output: '{message}'.");
                 return Err(GrokshipError::Security(msg));
             }
             git::commit(&message)?;
@@ -619,7 +615,7 @@ fn handle_review(ctx: &RuntimeCtx, opts: ReviewOpts) -> Result<bool> {
         temperature: ctx.cfg.temperature,
         json_mode: true,
     })?;
-    print_usage(&reply.usage, ctx.stats);
+    print_usage(reply.usage.as_ref(), ctx.stats);
 
     let parsed = parse_structured_review(&reply.content);
     let has_high_severity = parsed
@@ -705,7 +701,7 @@ fn handle_release(ctx: &RuntimeCtx, opts: ReleaseOpts) -> Result<()> {
         temperature: ctx.cfg.temperature,
         json_mode: false,
     })?;
-    print_usage(&reply.usage, ctx.stats);
+    print_usage(reply.usage.as_ref(), ctx.stats);
 
     let bundle = changelog::parse_release_bundle(&reply.content);
     let (x_len, x_over) = changelog::check_x_post_length(&bundle.x_post);
@@ -780,7 +776,7 @@ fn handle_pr(ctx: &RuntimeCtx, opts: PrOpts) -> Result<()> {
         temperature: ctx.cfg.temperature,
         json_mode: false,
     })?;
-    print_usage(&reply.usage, ctx.stats);
+    print_usage(reply.usage.as_ref(), ctx.stats);
 
     if opts.as_json {
         let payload = PrJson {
@@ -954,14 +950,7 @@ mod tests {
     #[test]
     fn parses_release_and_doctor_cli_flags() {
         let cli = Cli::try_parse_from([
-            "grokship",
-            "--stats",
-            "release",
-            "--since",
-            "v0.2.0",
-            "--only",
-            "x",
-            "--json",
+            "grokship", "--stats", "release", "--since", "v0.2.0", "--only", "x", "--json",
         ])
         .unwrap();
         assert!(cli.stats);
