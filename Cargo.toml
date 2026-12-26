@@ -1,6 +1,6 @@
 [package]
 name = "grokship"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Fast Rust CLI powered by Grok API to automate commits, local code reviews, PR descriptions, release notes, and X build-in-public posts."
 license = "MIT"
@@ -14,8 +14,12 @@ regex = "1.11"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+tempfile = "3.14"
 thiserror = "2.0"
 toml = "0.8"
 
-[dev-dependencies]
-tempfile = "3.14"
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
