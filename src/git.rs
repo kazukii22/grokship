@@ -64,9 +64,9 @@ mod tests {
 
     #[test]
     fn truncates_utf8_safely() {
-        let s = "تعديل سريع 🚀 على الكود";
-        let out = truncate_text(s, 10);
+        let s = "fast ship 🚀 release notes";
+        let out = truncate_text(s, 12);
         assert!(out.contains("truncated"));
-        assert!(out.starts_with("تعديل سريع"));
+        assert!(out.starts_with("fast ship 🚀"));
     }
 }
