@@ -31,19 +31,32 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Build release binary
-        run: cargo build --release --locked || cargo build --release
+        run: cargo build --release
 
-      - name: Package Unix archive
-        if: runner.os != 'Windows'
-        run: tar -czf ${{ matrix.artifact_name }} -C target/release ${{ matrix.binary_name }}
+      - name: Package Linux archive and checksum
+        if: runner.os == 'Linux'
+        run: |
+          tar -czf ${{ matrix.artifact_name }} -C target/release ${{ matrix.binary_name }}
+          sha256sum ${{ matrix.artifact_name }} > ${{ matrix.artifact_name }}.sha256
 
-      - name: Package Windows archive
+      - name: Package macOS archive and checksum
+        if: runner.os == 'macOS'
+        run: |
+          tar -czf ${{ matrix.artifact_name }} -C target/release ${{ matrix.binary_name }}
+          shasum -a 256 ${{ matrix.artifact_name }} > ${{ matrix.artifact_name }}.sha256
+
+      - name: Package Windows archive and checksum
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path target/release/${{ matrix.binary_name }} -DestinationPath ${{ matrix.artifact_name }}
+        run: |
+          Compress-Archive -Path target/release/${{ matrix.binary_name }} -DestinationPath ${{ matrix.artifact_name }}
+          $hash = (Get-FileHash -Path ${{ matrix.artifact_name }} -Algorithm SHA256).Hash.ToLower()
+          "$hash  ${{ matrix.artifact_name }}" | Out-File -Encoding ascii -NoNewline "${{ matrix.artifact_name }}.sha256"
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.artifact_name }}
+          files: |
+            ${{ matrix.artifact_name }}
+            ${{ matrix.artifact_name }}.sha256
           generate_release_notes: true
