@@ -82,9 +82,8 @@ impl AppConfig {
             return Ok(Self::default());
         }
         let raw = fs::read_to_string(&path)?;
-        toml::from_str(&raw).map_err(|e| {
-            GrokshipError::Config(format!("Failed to parse {}: {e}", path.display()))
-        })
+        toml::from_str(&raw)
+            .map_err(|e| GrokshipError::Config(format!("Failed to parse {}: {e}", path.display())))
     }
 
     pub fn model_for(&self, task: TaskKind, cli_override: Option<&str>) -> String {
@@ -125,7 +124,10 @@ mod tests {
         assert_eq!(cfg.model, "grok-4");
         assert_eq!(cfg.temperature, Some(0.2));
         assert!(cfg.redact_secrets);
-        assert!(cfg.exclude_patterns.iter().any(|p| p.contains("Cargo.lock")));
+        assert!(cfg
+            .exclude_patterns
+            .iter()
+            .any(|p| p.contains("Cargo.lock")));
     }
 
     #[test]
