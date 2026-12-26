@@ -86,9 +86,9 @@ pub fn prepend_changelog_content(existing: &str, entry: &str, version_label: &st
 
     let trimmed_start = normalized.trim_start();
     if trimmed_start.starts_with("# ") {
-        if let Some(newline_idx) = trimmed_start.find('\n') {
-            let header = trimmed_start[..newline_idx].trim_end();
-            let rest = trimmed_start[newline_idx + 1..].trim_start();
+        if let Some((first, tail)) = trimmed_start.split_once('\n') {
+            let header = first.trim_end();
+            let rest = tail.trim_start();
             if rest.is_empty() {
                 return format!("{header}\n\n{section}\n");
             }
@@ -148,9 +148,9 @@ Just shipped grokship v0.3.0 in Rust with local secret redaction and doctor chec
     fn inserts_new_release_under_changelog_heading() {
         let existing = "# Changelog\n\n## [v0.1.0]\n\n- Initial release\n";
         let updated = prepend_changelog_content(existing, "- Added PR command", "v0.3.0");
-        assert!(updated.starts_with(
-            "# Changelog\n\n## [v0.3.0]\n\n- Added PR command\n\n## [v0.1.0]"
-        ));
+        assert!(
+            updated.starts_with("# Changelog\n\n## [v0.3.0]\n\n- Added PR command\n\n## [v0.1.0]")
+        );
     }
 
     #[test]
