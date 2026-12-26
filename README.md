@@ -1,5 +1,7 @@
 # grokship
 
+![grokship Architecture](assets/grokship-architecture.jpg)
+
 ![CI Build & Test](https://github.com/kazukii22/grokship/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 ![Built with Rust](https://img.shields.io/badge/Built%20with-Rust-orange.svg)
@@ -14,6 +16,8 @@
 - **`grokship doctor`** - Verifies Git, `.grokship.toml`, `XAI_API_KEY`, and live xAI `/v1/models` connectivity.
 
 ## Example Output
+
+![grokship in Action](assets/grokship-action.jpg)
 
 ```text
 $ grokship review --fail-on-issues --stats
@@ -30,7 +34,7 @@ Summary: Found 1 blocking security issue in authentication middleware.
 $ grokship release --version-label v0.3.0 --write-changelog --only x
 [grokship] Auto-detected latest tag: v0.2.0
 [grokship] Generating release bundle with grok-4...
-Shipped grokship v0.3.0 in Rust: local .env/URL secret redaction, structured JSON code reviews, managed Git hooks, and `grokship doctor --check-api` for xAI models.
+Shipped grokship v0.3.0 in Rust: local .env redaction, JSON reviews, Git hooks & xAI doctor checks.
 [ok] Updated CHANGELOG.md with section [v0.3.0].
 ```
 
