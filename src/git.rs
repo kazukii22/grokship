@@ -3,41 +3,40 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-fn run_git_in(dir: Option<&Path>, args: &[String]) -> Result<String> {
+fn run_git_in<S: AsRef<str>>(dir: Option<&Path>, args: &[S]) -> Result<String> {
     let mut cmd = Command::new("git");
     if let Some(path) = dir {
         cmd.current_dir(path);
     }
 
+    let str_args: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
     let output = cmd
-        .args(args)
+        .args(&str_args)
         .output()
         .map_err(|e| GrokshipError::Git(format!("Failed to execute git: {e}")))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(GrokshipError::Git(if stderr.is_empty() {
-            format!("git {} failed.", args.join(" "))
-        } else {
-            stderr
-        }));
+        let fallback = format!("git {} failed.", str_args.join(" "));
+        let msg = if stderr.is_empty() { fallback } else { stderr };
+        return Err(GrokshipError::Git(msg));
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
 pub fn git_version() -> Result<String> {
-    let args = vec!["--version".to_string()];
-    let out = run_git_in(None, &args)?;
+    let out = run_git_in(None, &["--version"])?;
     Ok(out.trim().to_string())
 }
 
 pub fn get_repo_root_in(dir: Option<&Path>) -> Option<PathBuf> {
-    let args = vec!["rev-parse".to_string(), "--show-toplevel".to_string()];
-    run_git_in(dir, &args)
-        .ok()
-        .map(|s| PathBuf::from(s.trim()))
-        .filter(|p| !p.as_os_str().is_empty())
+    let out = run_git_in(dir, &["rev-parse", "--show-toplevel"]).ok()?;
+    let trimmed = out.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(trimmed))
 }
 
 pub fn get_repo_root() -> Option<PathBuf> {
@@ -45,13 +44,11 @@ pub fn get_repo_root() -> Option<PathBuf> {
 }
 
 pub fn get_git_dir_in(dir: Option<&Path>) -> Result<PathBuf> {
-    let args = vec!["rev-parse".to_string(), "--absolute-git-dir".to_string()];
-    let out = run_git_in(dir, &args)?;
+    let out = run_git_in(dir, &["rev-parse", "--absolute-git-dir"])?;
     let trimmed = out.trim();
     if trimmed.is_empty() {
-        return Err(GrokshipError::Git(
-            "Could not locate .git directory.".to_string(),
-        ));
+        let msg = "Could not locate .git directory.".to_string();
+        return Err(GrokshipError::Git(msg));
     }
     Ok(PathBuf::from(trimmed))
 }
@@ -61,15 +58,12 @@ pub fn get_git_dir() -> Result<PathBuf> {
 }
 
 pub fn get_latest_tag_in(dir: Option<&Path>) -> Option<String> {
-    let args = vec![
-        "describe".to_string(),
-        "--tags".to_string(),
-        "--abbrev=0".to_string(),
-    ];
-    run_git_in(dir, &args)
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+    let out = run_git_in(dir, &["describe", "--tags", "--abbrev=0"]).ok()?;
+    let trimmed = out.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.to_string())
 }
 
 pub fn get_latest_tag() -> Option<String> {
@@ -79,19 +73,16 @@ pub fn get_latest_tag() -> Option<String> {
 pub fn validate_git_ref(git_ref: &str) -> Result<()> {
     let trimmed = git_ref.trim();
     if trimmed.is_empty() {
-        return Err(GrokshipError::Config(
-            "Git reference cannot be empty.".to_string(),
-        ));
+        let msg = "Git reference cannot be empty.".to_string();
+        return Err(GrokshipError::Config(msg));
     }
     if trimmed.starts_with('-') {
-        return Err(GrokshipError::Security(format!(
-            "Invalid git reference '{trimmed}': cannot start with '-'."
-        )));
+        let msg = format!("Invalid git ref '{trimmed}': cannot start with '-'.");
+        return Err(GrokshipError::Security(msg));
     }
     if trimmed.chars().any(char::is_whitespace) {
-        return Err(GrokshipError::Security(format!(
-            "Invalid git reference '{trimmed}': cannot contain whitespace."
-        )));
+        let msg = format!("Invalid git ref '{trimmed}': cannot contain whitespace.");
+        return Err(GrokshipError::Security(msg));
     }
     Ok(())
 }
@@ -101,7 +92,7 @@ fn build_diff_pathspecs(excludes: &[String]) -> Vec<String> {
     for pattern in excludes {
         let trimmed = pattern.trim();
         if !trimmed.is_empty() {
-            specs.push(format!(":(glob,exclude){trimmed}"));
+            specs.push(format!(":(top,glob,exclude){trimmed}"));
         }
     }
     specs
@@ -139,15 +130,17 @@ pub fn get_working_diff_in(
     ];
     head_args.extend(build_diff_pathspecs(excludes));
 
-    run_git_in(dir, &head_args).or_else(|_| {
-        let mut fallback = vec![
-            "diff".to_string(),
-            "--no-color".to_string(),
-            "--no-ext-diff".to_string(),
-        ];
-        fallback.extend(build_diff_pathspecs(excludes));
-        run_git_in(dir, &fallback)
-    })
+    if let Ok(diff) = run_git_in(dir, &head_args) {
+        return Ok(diff);
+    }
+
+    let mut fallback = vec![
+        "diff".to_string(),
+        "--no-color".to_string(),
+        "--no-ext-diff".to_string(),
+    ];
+    fallback.extend(build_diff_pathspecs(excludes));
+    run_git_in(dir, &fallback)
 }
 
 pub fn get_working_diff(staged_only: bool, excludes: &[String]) -> Result<String> {
@@ -223,11 +216,9 @@ pub fn commit_in(dir: Option<&Path>, message: &str) -> Result<()> {
     let output = child.wait_with_output()?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(GrokshipError::Git(if stderr.is_empty() {
-            "git commit failed.".to_string()
-        } else {
-            stderr
-        }));
+        let fallback = "git commit failed.".to_string();
+        let msg = if stderr.is_empty() { fallback } else { stderr };
+        return Err(GrokshipError::Git(msg));
     }
     Ok(())
 }
